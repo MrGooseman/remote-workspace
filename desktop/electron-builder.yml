@@ -1,0 +1,42 @@
+appId: com.remoteworkspace.desktop
+productName: Remote Workspace
+copyright: Copyright © 2026 Remote Workspace
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - package.json
+
+extraResources:
+  - from: bundled-project
+    to: project
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: x64
+    - target: portable
+      arch: x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Remote Workspace
+  uninstallDisplayName: Remote Workspace
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: RemoteWorkspace-Portable.exe
+
+artifactName: RemoteWorkspace-Setup.exe
+
+publish: null

@@ -1,0 +1,79 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --app-bg: #f7f8fb;
+  --surface: #ffffff;
+  --border: #e8ebf1;
+  --text: #171c26;
+  --muted: #65738b;
+  --brand: #3563f6;
+}
+
+* { -webkit-tap-highlight-color: transparent; }
+
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family: Inter, 'Segoe UI', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+  /* Adaptive smoothing: subpixel (ClearType) only at 1:1 density; at any
+     scaled density (Windows display scaling / browser zoom >= ~110%)
+     subpixel fringing degrades text, so we switch to grayscale AA below. */
+  -webkit-font-smoothing: subpixel-antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection { background: #dce8ff; color: #1a3ab5; }
+
+@media (min-resolution: 1.1dppx) {
+  body { -webkit-font-smoothing: antialiased; }
+}
+
+/* Role distinction: administrators get a violet accent in the web UI. */
+.role-admin-web .nav-item.active,
+.role-admin-web .bg-brand-50 { background-color: #f3edff; color: #6b3fc4; }
+.role-admin-web .text-brand-600,
+.role-admin-web .text-brand-700 { color: #6b3fc4; }
+.role-admin-web .bg-brand-600 { background-color: #6d4aff; }
+.role-admin-web .bg-brand-500 { background-color: #6d4aff; }
+.role-admin-web .ring-brand-100 { --tw-ring-color: #e6dcff; }
+
+/* Subtle grid background used on auth + dashboard hero */
+.bg-grid {
+  background-image: linear-gradient(to right, rgba(16,24,40,.035) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(16,24,40,.035) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #d6dae2; border-radius: 999px; }
+.scroll-thin::-webkit-scrollbar-track { background: transparent; }
+
+.guac-container.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: #000;
+}
+
+.guac-container canvas { display: block; outline: none; image-rendering: auto; }
+.guac-container > div { transform-origin: top left; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-brand-600 text-white shadow-soft hover:bg-brand-700 active:scale-[.98]; }
+  .btn-secondary { @apply btn bg-white text-ink-700 border border-ink-200 hover:bg-ink-50 active:scale-[.98]; }
+  .btn-danger { @apply btn bg-rose-600 text-white hover:bg-rose-700 active:scale-[.98]; }
+  .btn-ghost { @apply btn text-ink-600 hover:bg-ink-100; }
+  .input { @apply w-full rounded-xl border border-ink-200 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-400 outline-none transition focus:border-brand-400 focus:ring-4 focus:ring-brand-50; }
+  .label { @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink-500; }
+  .card { @apply rounded-2xl border border-ink-100 bg-white shadow-card; }
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium; }
+}

@@ -1,0 +1,45 @@
+# Secrets & local state
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+backend/data/
+data/
+certs/
+*.pem
+*.key
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+frontend/dist/
+guac-proxy/node_modules/
+
+# Desktop app build output
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+desktop/release-final/
+desktop/node_modules/
+desktop/bundled-project/
+.ruff_cache/
+
+# Downloaded third-party installers / packaged artifacts (scripts fetch them)
+*.msi
+*.zip
+*.exe
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,23 @@
+# Remote Workspace backend — pinned stable versions (Python 3.12+ / 3.14)
+fastapi==0.118.3
+uvicorn[standard]==0.39.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+SQLAlchemy==2.0.58
+aiosqlite==0.20.0
+alembic==1.20.1
+argon2-cffi==23.1.0
+cryptography==50.0.2
+httpx==0.28.1
+python-multipart==0.0.34
+itsdangerous==2.2.0
+
+# PostgreSQL support (optional; install separately and switch DATABASE_URL
+# to postgresql+asyncpg://user:pass@host/db). asyncpg needs a version with
+# wheels for your Python; it is intentionally not required for the SQLite MVP.
+# asyncpg==0.30.0
+
+# tests
+pytest==8.4.2
+pytest-asyncio==0.26.0
+anyio==4.16.0
