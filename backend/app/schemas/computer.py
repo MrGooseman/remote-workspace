@@ -33,10 +33,11 @@ class ComputerPublic(BaseModel):
     rdp_security: str = "any"
     no_password: bool = False
     shadow_mode: bool = False
+    shadow_active: bool = False
     created_at: str | None = None
 
     @classmethod
-    def from_model(cls, c: RemoteComputer) -> "ComputerPublic":
+    def from_model(cls, c: RemoteComputer, shadow_active: bool = False) -> "ComputerPublic":
         extra: dict = {}
         if c.extra_settings:
             try:
@@ -54,6 +55,7 @@ class ComputerPublic(BaseModel):
             rdp_security=str(extra.get("rdp_security") or "any"),
             no_password=bool(extra.get("no_password", False)),
             shadow_mode=bool(extra.get("shadow_mode", False)),
+            shadow_active=bool(shadow_active),
             id=c.id,
             public_id=public_code(c.id),
             name=c.name,

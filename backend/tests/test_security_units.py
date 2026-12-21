@@ -22,6 +22,18 @@ def test_password_strength():
     validate_password_strength("GoodPass123!")
 
 
+def test_session_expiry_disabled_or_ttl():
+    from datetime import datetime, timedelta, timezone
+
+    from app.services.sessions import NO_EXPIRY, session_expiry
+
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    # 0 (or negative) = no idle timeout at all.
+    assert session_expiry(now, 0) == NO_EXPIRY
+    assert session_expiry(now, -5) == NO_EXPIRY
+    assert session_expiry(now, 480) == now + timedelta(minutes=480)
+
+
 def test_guac_token_roundtrip_and_format():
     import base64
     import json

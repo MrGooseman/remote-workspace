@@ -27,7 +27,9 @@ def _set_cookie(response: Response, token: str) -> None:
         httponly=True,
         secure=s.session_cookie_secure,
         samesite=s.session_cookie_samesite,
-        max_age=s.session_ttl_minutes * 60,
+        # TTL 0 = no idle timeout: keep the cookie for a year (browsers cap
+        # persistent cookies at 400 days anyway).
+        max_age=(s.session_ttl_minutes * 60) if s.session_ttl_minutes > 0 else 365 * 24 * 3600,
         path="/",
     )
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +14,20 @@ from app.database.base import utcnow
 from app.models import Session, User
 
 
+# Effectively "never expires": sessions stay valid until logout/revocation.
+# Used when SESSION_TTL_MINUTES is 0 (idle timeout disabled on request).
+NO_EXPIRY = datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+
+
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def session_expiry(now: datetime, ttl_minutes: int) -> datetime:
+    """expires_at for a session: TTL from now, or NO_EXPIRY when disabled (<=0)."""
+    if ttl_minutes <= 0:
+        return NO_EXPIRY
+    return now + timedelta(minutes=ttl_minutes)
 
 
 def new_session_token() -> str:
@@ -33,7 +45,7 @@ async def create_session(
         user_id=user.id,
         token_hash=_hash_token(token),
         created_at=now,
-        expires_at=now + timedelta(minutes=settings.session_ttl_minutes),
+        expires_at=session_expiry(now, settings.session_ttl_minutes),
         ip=ip,
         user_agent=(user_agent or "")[:255],
     )
@@ -60,8 +72,17 @@ async def get_user_by_token(db: AsyncSession, token: str | None) -> User | None:
     session = result.scalar_one_or_none()
     if session is None:
         return None
-    if _norm(session.expires_at) <= now:
-        return None
+    settings = get_settings()
+    if settings.session_ttl_minutes > 0:
+        if _norm(session.expires_at) <= now:
+            return None
+        # Sliding expiration: an actively used session never dies mid-work
+        # (e.g. after a long idle of the remote-desktop tab). Renew at most
+        # once a minute to avoid a write on every 3-second poll.
+        ttl = timedelta(minutes=settings.session_ttl_minutes)
+        if _norm(session.expires_at) - now < ttl - timedelta(seconds=60):
+            session.expires_at = now + ttl
+            await db.flush()
     user = await db.get(User, session.user_id)
     if user is None or not user.is_active or user.is_locked():
         return None

@@ -164,6 +164,22 @@ async def test_terminate(client, app):
     assert all(i["connection_ref"] != ref for i in active.json()["items"])
 
 
+async def test_vnc_ticket_prefers_fast_encodings(client, app):
+    from app.security.guac_token import decrypt_guac_token
+
+    cid = await _make_computer(client, app, port=5900, protocol="vnc", vnc_password="p")
+    r = await client.post("/api/connections", json={"computer_id": cid, "mode": "control"})
+    assert r.status_code == 201, r.text
+    settings = decrypt_guac_token(r.json()["token"])["connection"]["settings"]
+    encodings = settings["encodings"].split()
+    # Tight decodes far cheaper than Ultra over the VPN link and must be preferred.
+    assert encodings[0] == "tight"
+    assert "ultra" not in encodings
+    assert settings["color-depth"] == "16"
+    assert settings["force-lossless"] == "false"
+    assert settings["cursor"] == "local"
+
+
 async def test_internal_callbacks_require_token(client, app):
     assert (await client.post("/api/connections/_internal/opened", json={})).status_code == 403
     assert (await client.post("/api/connections/_internal/closed", json={})).status_code == 403

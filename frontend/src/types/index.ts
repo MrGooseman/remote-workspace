@@ -29,6 +29,7 @@ export interface Computer {
   rdp_security?: string
   no_password?: boolean
   shadow_mode?: boolean
+  shadow_active?: boolean
   created_at?: string | null
 }
 

@@ -62,6 +62,23 @@ Nginx (reverse proxy, TLS, rate limit)
 | `nginx` | Единая точка входа, TLS, WebSocket upgrade, базовый rate limit. |
 | VNC / RDP на удалённой машине | VNC (TightVNC 2.8.x, UltraVNC 1.2.x) для Windows 7/Home/Linux/macOS; RDP для Windows 10/11 Pro/Enterprise и Server. |
 
+### Структура репозитория
+
+```text
+remote-workspace/
+├── backend/            FastAPI: API, модели, сервисы, безопасность, тесты
+├── frontend/           React + Vite: кабинет, экран удалённого стола, админка
+├── desktop/            Electron-приложение для Windows (обёртка веб-интерфейса)
+├── guac-proxy/         WebSocket-туннель браузер ↔ guacd (Node.js)
+├── guacamole/          конфигурация и заметки по Apache Guacamole
+├── nginx/              конфигурация reverse proxy (http/https примеры)
+├── scripts/            служебные скрипты (см. scripts/README.md)
+├── docs/               документация: деплой, runbook, безопасность, backup
+├── docker-compose.yml  стек: backend, frontend, guac-proxy, guacd, nginx
+├── SECURITY.md         политика безопасности и правила боевого развёртывания
+└── .env.example        шаблон переменных окружения (секреты НЕ коммитятся)
+```
+
 ### Как устроена авторизация удалённого стола
 
 1. Браузер логинится в Backend и получает **HttpOnly cookie** с непрозрачным токеном сессии; в БД хранится только SHA-256 хеш токена.

@@ -50,6 +50,11 @@ export default function RemoteDesktopPage() {
   const [unreadChat, setUnreadChat] = useState(0)
   const panelOpenRef = useRef(panelOpen)
   const lastSeenChatIdRef = useRef(0)
+  const stateRef = useRef<GuacState>('connecting')
+  const recoveryRef = useRef({ attempts: 0, lastAt: 0 })
+  // Set when the user deliberately leaves: no auto-reconnect afterwards.
+  const leavingRef = useRef(false)
+  const reconnectRef = useRef<(overrideScreen?: { width: number; height: number }) => Promise<void>>(async () => {})
   panelOpenRef.current = panelOpen
   const [dragOver, setDragOver] = useState(false)
   const [ctrlAltDel, setCtrlAltDel] = useState(false)
@@ -78,6 +83,8 @@ export default function RemoteDesktopPage() {
         const comp = await computersApi.get(computer_id)
         if (cancelled) return
         setComputer(comp)
+        // Fresh mount/page: an earlier deliberate exit no longer applies.
+        leavingRef.current = false
         let savedPreset: string | null = null
         try { savedPreset = window.localStorage.getItem(resolutionStorageKey) } catch { /* optional local preference */ }
         const presetName = screenPresetName(savedPreset || comp.screen_preset, comp.screen_width, comp.screen_height)
@@ -119,10 +126,17 @@ export default function RemoteDesktopPage() {
   }
 
   const handleState = (s: GuacState, message?: string) => {
+    stateRef.current = s
     setState(s)
     setStateMessage(message || '')
     if (s === 'error' && message) notify(message, 'error', computer_id)
-    if (s === 'connected') notify('Соединение с рабочим столом установлено', 'success', computer_id)
+    if (s === 'connected') {
+      recoveryRef.current = { attempts: 0, lastAt: 0 }
+      notify('Соединение с рабочим столом установлено', 'success', computer_id)
+    }
+    // No immediate auto-reconnect here: a drop while the tab is visible is
+    // either intentional (leave) or needs the user's choice in the overlay.
+    // Idle drops are recovered only when the tab becomes visible again.
   }
 
   const reconnect = async (overrideScreen?: { width: number; height: number }) => {
@@ -144,6 +158,28 @@ export default function RemoteDesktopPage() {
       notify(message, 'error', computer_id)
     }
   }
+  reconnectRef.current = reconnect
+
+  // Long idle: the browser throttles a hidden tab, guacd stops hearing sync
+  // replies and drops the session, so input silently dies. Recover on our own:
+  // reconnect with a fresh ticket when the tab becomes visible again, with a
+  // small backoff and attempt cap. Never for an intentional exit.
+  const maybeRecover = useCallback(() => {
+    if (document.visibilityState !== 'visible' || leavingRef.current) return
+    const s = stateRef.current
+    if (s !== 'error' && s !== 'disconnected') return
+    const now = Date.now()
+    const recovery = recoveryRef.current
+    if (recovery.attempts >= 5 || now - recovery.lastAt < 8000) return
+    recoveryRef.current = { attempts: recovery.attempts + 1, lastAt: now }
+    notify('Соединение прервалось после бездействия — переподключаемся автоматически…', 'info', computer_id)
+    void reconnectRef.current()
+  }, [notify, computer_id])
+
+  useEffect(() => {
+    document.addEventListener('visibilitychange', maybeRecover)
+    return () => document.removeEventListener('visibilitychange', maybeRecover)
+  }, [maybeRecover])
 
   const applyScreenPreset = (name: string) => {
     const preset = SCREEN_PRESETS[name]
@@ -177,6 +213,8 @@ export default function RemoteDesktopPage() {
   })
 
   const leave = async () => {
+    // Intentional exit: suppress any idle auto-reconnect from this point.
+    leavingRef.current = true
     if (ticket) {
       try { await connectionsApi.disconnect(ticket.connection_ref); notify('Сессия удалённого стола завершена', 'info', computer_id) } catch { /* noop */ }
     }
@@ -414,6 +452,7 @@ export default function RemoteDesktopPage() {
           <li className="flex gap-2"><MessageCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> Чат в правой выезжающей панели (стрелка у правого края): сообщения и файлы видят только участники этого компьютера.</li>
         </ul>
       </Modal>
+
     </div>
   )
 }

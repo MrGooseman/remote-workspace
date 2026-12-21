@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Play, Square, RotateCw, ExternalLink, Monitor, Server, Activity, Radio,
   ShieldCheck, AlertTriangle, CheckCircle2, RefreshCw, ScrollText, Settings, History,
@@ -22,26 +22,60 @@ export default function HomePage() {
   const [ports, setPorts] = useState<Record<string, boolean>>({})
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [confirm, setConfirm] = useState<'start' | 'stop' | 'restart' | null>(null)
-  const [stats, setStats] = useState<{ users: number; active: number } | null>(null)
+  const [stats, setStats] = useState<{ active: number } | null>(null)
+  const [remoteInfo, setRemoteInfo] = useState<{ name: string; status: string } | null>(null)
 
-  useEffect(() => {
+  // Environment facts (Docker presence, busy ports) change rarely and each
+  // probe costs a process spawn: refresh on mount, on manual refresh and
+  // every 30 s.
+  const loadEnvironment = useCallback(async () => {
     void api.dockerCheck().then(r => setDocker(r.data)).catch(() => {})
     void api.dockerPorts().then(r => setPorts(r.data || {})).catch(() => {})
   }, [])
 
   useEffect(() => {
+    void loadEnvironment()
+    const id = setInterval(() => { if (!document.hidden) void loadEnvironment() }, 30000)
+    return () => clearInterval(id)
+  }, [loadEnvironment])
+
+  // Live service status: the tab must not show what was true when it opened.
+  useEffect(() => {
+    const id = setInterval(() => { if (!document.hidden) void refreshStatus() }, 10000)
+    return () => clearInterval(id)
+  }, [refreshStatus])
+
+  // Live counters and journal, re-read every 10 s while the service runs.
+  useEffect(() => {
+    let cancelled = false
     const load = async () => {
-      if (status?.state !== 'running') { setEvents([]); setStats(null); return }
-      try {
-        const [logs, active] = await Promise.all([
-          api.apiGet('/api/admin/logs'), api.apiGet('/api/connections/active'),
-        ])
-        if (logs.ok) setEvents((logs.data as any)?.items?.slice(0, 6) || [])
-        setStats({ users: 0, active: active.ok ? (active.data as any)?.total || 0 : 0 })
-      } catch { /* optional data */ }
+      if (status?.state !== 'running') {
+        if (!cancelled) { setEvents([]); setStats(null) }
+        return
+      }
+      const [active, logs, computers] = await Promise.allSettled([
+        api.apiGet('/api/connections/active'),
+        settings?.role === 'user' ? Promise.resolve(null) : api.apiGet('/api/admin/logs'),
+        api.apiGet('/api/computers/assigned'),
+      ])
+      if (cancelled) return
+      if (active.status === 'fulfilled' && active.value.ok) {
+        const data: any = active.value.data
+        setStats({ active: Number(data?.total ?? data?.items?.length ?? 0) })
+      }
+      if (logs.status === 'fulfilled' && logs.value?.ok) setEvents((((logs.value.data as any)?.items) || []).slice(0, 6))
+      else setEvents([])
+      if (computers.status === 'fulfilled' && computers.value?.ok && settings?.remoteHost) {
+        const data: any = computers.value.data
+        const list: any[] = Array.isArray(data) ? data : (data?.items || [])
+        const match = list.find(c => c.host === settings.remoteHost)
+        setRemoteInfo(match ? { name: match.name, status: String(match.status || 'unknown') } : null)
+      } else setRemoteInfo(null)
     }
     void load()
-  }, [status?.state])
+    const id = setInterval(() => { if (!document.hidden) void load() }, 10000)
+    return () => { cancelled = true; clearInterval(id) }
+  }, [status?.state, settings?.role, settings?.remoteHost])
 
   const state = status?.state || 'unknown'
   const meta = stateMeta[state] || stateMeta.unknown
@@ -54,7 +88,7 @@ export default function HomePage() {
     { name: 'Frontend / Nginx', value: containerState('nginx'), tone: containerTone('nginx'), icon: Monitor, detail: 'Веб-интерфейс · :80' },
     { name: 'Guacamole', value: containerState('guacd'), tone: containerTone('guacd'), icon: ExternalLink, detail: 'guacd · :4822' },
     { name: 'guac-proxy', value: containerState('guac-proxy'), tone: containerTone('guac-proxy'), icon: Radio, detail: 'WebSocket туннель' },
-    { name: 'Удалённый ПК', value: remoteState(), tone: remoteTone(), icon: Monitor, detail: settings?.remoteHost || 'не настроен' },
+    { name: 'Удалённый ПК', value: remoteState(), tone: remoteTone(), icon: Monitor, detail: remoteInfo?.name || settings?.remoteHost || 'не настроен' },
     { name: 'Активные подключения', value: String(stats?.active ?? 0), tone: 'blue', icon: Radio, detail: 'одновременных сессий' },
     { name: 'Состояние здоровья', value: `${healthy}/${containers.length || 0}`, tone: healthy ? 'green' : '', icon: ShieldCheck, detail: 'health checks' },
   ]
@@ -69,8 +103,17 @@ export default function HomePage() {
     if (!c) return ''
     return /healthy/i.test(c.health) ? 'green' : /running|up/i.test(c.state) ? 'amber' : 'red'
   }
-  function remoteState() { return state === 'running' ? 'Проверьте в кабинете' : 'Сервис остановлен' }
-  function remoteTone() { return state === 'running' ? 'amber' : '' }
+  function remoteState() {
+    if (!settings?.remoteHost) return 'Не настроен'
+    if (state !== 'running') return 'Сервис остановлен'
+    if (!remoteInfo) return 'Нет в списке ПК'
+    return remoteInfo.status === 'online' ? 'В сети' : remoteInfo.status === 'offline' ? 'Недоступен' : 'Неизвестно'
+  }
+  function remoteTone() {
+    if (!settings?.remoteHost || state !== 'running') return ''
+    if (!remoteInfo) return 'amber'
+    return remoteInfo.status === 'online' ? 'green' : remoteInfo.status === 'offline' ? 'red' : 'amber'
+  }
 
   const doConfirm = () => {
     const op = confirm
@@ -113,7 +156,7 @@ export default function HomePage() {
 
       <div className="grid cols-2" style={{ marginTop: 16 }}>
         <section className="card">
-          <div className="card-head"><h3>Управление сервисом</h3><span className="spacer" /><button className="btn small" onClick={() => void refreshStatus()}><RefreshCw /> Обновить</button></div>
+          <div className="card-head"><h3>Управление сервисом</h3><span className="spacer" /><button className="btn small" onClick={() => { void refreshStatus(); void loadEnvironment() }}><RefreshCw /> Обновить</button></div>
           <div className="card-body row wrap">
             <button className="btn primary" disabled={!!busy || state === 'running'} onClick={() => setConfirm('start')}><Play /> Запустить сервис</button>
             <button className="btn" disabled={!!busy || state !== 'running'} onClick={() => setConfirm('stop')}><Square /> Остановить сервис</button>

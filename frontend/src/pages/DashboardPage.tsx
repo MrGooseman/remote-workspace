@@ -10,6 +10,7 @@ import { Badge, Button, EmptyState, LoadingState, StatusDot } from '@/components
 import { adminApi, computersApi, connectionsApi } from '@/services/endpoints'
 import QuickConnect from '@/components/QuickConnect'
 import type { ActiveConnection, Computer, ConnectionLogEntry } from '@/types'
+import ChatPanel from '@/components/ChatPanel'
 import { errorMessage, formatDate, formatDuration, statusLabel } from '@/utils/format'
 
 export default function DashboardPage() {
@@ -46,9 +47,16 @@ export default function DashboardPage() {
 
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    const id = setInterval(() => { if (!document.hidden) void load(true) }, 30000)
+    const id = setInterval(() => { if (!document.hidden) void load(true) }, 3000)
     return () => clearInterval(id)
   }, [load])
+
+  // На ПК владельца (в браузере которого открыт этот сайт) при активном
+  // теневом подключении обычное меню заменяется чатом компьютера(-ов).
+  // Работает для любого ПК с режимом тени, а не для конкретного.
+  const shadowComputers = computers.filter(c => c.shadow_mode && c.shadow_active)
+  const [shadowChatId, setShadowChatId] = useState<number | null>(null)
+  const shadowComputer = shadowComputers.find(c => c.id === shadowChatId) || shadowComputers[0]
 
   const checkStatus = async (computer: Computer) => {
     setChecking(true)
@@ -73,6 +81,36 @@ export default function DashboardPage() {
   }
 
   if (loading) return <LoadingState text="Загружаем рабочее пространство…" />
+
+  if (shadowComputer) {
+    return (
+      <div className="fixed inset-0 z-20 flex flex-col bg-[#0f1320] text-white">
+        <div className="flex items-center gap-3 border-b border-white/10 bg-[#171c28] px-5 py-3">
+          <ShieldCheck className="h-5 w-5 text-emerald-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-bold">Режим тени · {shadowComputer.name}</p>
+            <p className="text-[11px] text-white/50">Подключён удалённый пользователь. Здесь чат и обмен файлами этого ПК.</p>
+          </div>
+          <Badge tone="green">Активно</Badge>
+        </div>
+        {shadowComputers.length > 1 && (
+          <div className="flex gap-2 overflow-x-auto border-b border-white/10 bg-[#171c28] px-5 py-2">
+            {shadowComputers.map(c => (
+              <button key={c.id} type="button" onClick={() => setShadowChatId(c.id)}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${c.id === shadowComputer.id ? 'bg-brand-600 text-white' : 'bg-white/5 text-white/60 hover:bg-white/10'}`}>
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1 items-center justify-center p-3 sm:p-6">
+          <div className="flex h-full w-full max-w-2xl flex-col">
+            <ChatPanel key={shadowComputer.id} computerId={shadowComputer.id} computerName={shadowComputer.name} />
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">

@@ -38,6 +38,13 @@ def _is_admin(user: User) -> bool:
     return role == Role.ADMIN.value
 
 
+def _shadow_active(computer_id: int) -> bool:
+    """True while someone is connected to this PC in shadow mode (VNC)."""
+    from app.services.connections import active_connections
+
+    return any(c.computer_id == computer_id for c in active_connections.list())
+
+
 def _is_adhoc(computer: RemoteComputer) -> bool:
     """Direct-address connections are session targets, not saved computers."""
     if not computer.extra_settings:
@@ -64,12 +71,12 @@ async def _visible_computers(db: AsyncSession, user: User) -> list[RemoteCompute
 
 @router.get("", response_model=list[ComputerPublic])
 async def list_computers(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> list[ComputerPublic]:
-    return [ComputerPublic.from_model(c) for c in await _visible_computers(db, user)]
+    return [ComputerPublic.from_model(c, shadow_active=_shadow_active(c.id)) for c in await _visible_computers(db, user)]
 
 
 @router.get("/assigned", response_model=list[ComputerPublic])
 async def assigned_computers(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> list[ComputerPublic]:
-    return [ComputerPublic.from_model(c) for c in await _visible_computers(db, user)]
+    return [ComputerPublic.from_model(c, shadow_active=_shadow_active(c.id)) for c in await _visible_computers(db, user)]
 
 
 @router.get("/{computer_id}", response_model=ComputerPublic)
@@ -79,7 +86,7 @@ async def get_computer(computer_id: int, db: AsyncSession = Depends(get_db), use
         allowed = await db.get(UserComputer, (user.id, computer_id))
         if allowed is None:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Компьютер не назначен вам")
-    return ComputerPublic.from_model(c)
+    return ComputerPublic.from_model(c, shadow_active=_shadow_active(c.id))
 
 
 @router.get("/{computer_id}/status", response_model=ComputerStatusResponse)
@@ -111,7 +118,7 @@ async def create_computer(payload: ComputerCreate, db: AsyncSession = Depends(ge
                     details={"computer_id": c.id, "name": c.name, "host": c.host, "port": c.port})
     await db.commit()
     await db.refresh(c)
-    return ComputerPublic.from_model(c)
+    return ComputerPublic.from_model(c, shadow_active=_shadow_active(c.id))
 
 
 async def _terminate_active_sessions(db: AsyncSession, admin: User, computer_id: int) -> None:
@@ -183,7 +190,7 @@ async def update_computer(computer_id: int, payload: ComputerUpdate, db: AsyncSe
                     })
     await db.commit()
     await db.refresh(c)
-    return ComputerPublic.from_model(c)
+    return ComputerPublic.from_model(c, shadow_active=_shadow_active(c.id))
 
 
 @router.delete("/{computer_id}", status_code=status.HTTP_204_NO_CONTENT)

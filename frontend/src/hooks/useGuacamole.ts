@@ -39,6 +39,8 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
   const remoteClipboardRef = useRef('')
   const clipboardReadGrantedRef = useRef(false)
   const reconnectRef = useRef<() => void>(() => {})
+  const tunnelCheckRef = useRef<number | null>(null)
+  const lastScaleRef = useRef(0)
   // Keep callbacks stable: an inline onState from the page would otherwise
   // recreate `connect` on every render and tear down a live, single-use ticket.
   const onStateRef = useRef(onState)
@@ -55,8 +57,13 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
       document.removeEventListener('keyup', keyGuardRef.current, true)
       keyGuardRef.current = null
     }
+    try { keyboardRef.current?.reset?.() } catch { /* noop */ }
     try { keyboardRef.current = null } catch { /* noop */ }
     try { mouseRef.current = null } catch { /* noop */ }
+    if (tunnelCheckRef.current !== null) {
+      window.clearInterval(tunnelCheckRef.current)
+      tunnelCheckRef.current = null
+    }
     const client = clientRef.current
     clientRef.current = null
     if (client) {
@@ -76,6 +83,18 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
     let client: any
     try {
       tunnel = new Guacamole.WebSocketTunnel(ticket.ws_url)
+      // Long idle / laptop sleep can kill the underlying WebSocket without a
+      // clean close event. Notice it on the next keepalive tick and let the
+      // page show the reconnect overlay instead of a dead "connected" state.
+      const tunnelCheck = window.setInterval(() => {
+        try {
+          const live = tunnel && typeof tunnel.isConnected === 'function' ? tunnel.isConnected() : true
+          if (!live && clientRef.current === client && stateRef.current === 'connected') {
+            setState('disconnected', 'Соединение потеряно после долгого бездействия')
+          }
+        } catch { /* transient tunnel state */ }
+      }, 5000)
+      tunnelCheckRef.current = tunnelCheck
       client = new Guacamole.Client(tunnel)
       clientRef.current = client
 
@@ -203,6 +222,22 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
 
   reconnectRef.current = connect
 
+  // Release every held key when the tab/window loses focus: after long idle,
+  // switching windows or sleep, browsers never deliver keyup for keys that
+  // were down, leaving Guacamole's keyboard "stuck" so further input dies.
+  useEffect(() => {
+    const releaseAll = () => {
+      try { keyboardRef.current?.reset?.() } catch { /* noop */ }
+    }
+    const onVisibility = () => { if (document.hidden) releaseAll() }
+    window.addEventListener('blur', releaseAll)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('blur', releaseAll)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
   useEffect(() => {
     connect()
     return dispose
@@ -226,10 +261,15 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
       const availableH = fs ? window.innerHeight : (area.clientHeight || window.innerHeight)
       const next = Math.min((availableW - 4) / w, (availableH - 4) / h, 2)
       const s = Math.max(0.1, Math.floor(next * 100) / 100)
-      display.scale(s)
+      // Skip redundant work on every ResizeObserver tick: re-applying the
+      // same transform forces a style/layout pass during live screen updates.
+      if (s !== lastScaleRef.current) {
+        lastScaleRef.current = s
+        display.scale(s)
+        setScale(s)
+      }
       el.style.width = `${w * s}px`
       el.style.height = `${h * s}px`
-      setScale(s)
     }
     apply()
     const ro = new ResizeObserver(apply)

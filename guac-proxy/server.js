@@ -143,6 +143,9 @@ function guacInstruction(opcode, ...args) {
  */
 function collectClipboardInstructions(payload, store, conn) {
     const pending = clipboardState(store, conn)
+    // Fast path: screen/audio/file traffic never mentions the clipboard
+    // opcode, so skip the per-instruction parsing for every frame.
+    if (pending.size === 0 && !String(payload || '').includes('clipboard')) return []
     const completed = []
     for (const part of String(payload || '').split(';')) {
         if (!part) continue
@@ -264,6 +267,9 @@ function transcodeClipboardTextForVnc(text) {
 // Hold browser-originated text clipboard streams, re-send them to guacd
 // transcoded for VNC, and forward all other instructions immediately.
 function extractClipboardStreams(payload, conn, held) {
+    // Fast path: forward untouched unless a held clipboard stream is in
+    // progress or this message opens one.
+    if (held.size === 0 && !String(payload || '').includes('clipboard')) return payload
     const out = []
     for (const part of String(payload || '').split(';')) {
         if (!part) continue

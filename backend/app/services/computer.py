@@ -166,7 +166,9 @@ def build_guac_token(
             "color-depth": str(extra.get("color-depth", 16)),
             "username": "",
             "cursor": extra.get("cursor", "local"),
-            "encodings": extra.get("encodings", "zrle ultra copyrect hextile zlib corre rre raw"),
+            # Tight first: far cheaper to decode than Ultra/ZRLE over a VPN
+            # link, then the efficient lossless/rectangle encodings.
+            "encodings": extra.get("encodings", "tight zrle copyrect hextile zlib corre rre raw"),
             "force-lossless": str(extra.get("force_lossless", "false")).lower(),
         }
         if no_password:

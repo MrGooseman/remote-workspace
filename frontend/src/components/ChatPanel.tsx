@@ -1,12 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileText, MessageCircle, Paperclip, Send, Trash2, UploadCloud } from 'lucide-react'
+import { Download, FileText, Image as ImageIcon, MessageCircle, Paperclip, Send, Trash2, UploadCloud, X } from 'lucide-react'
 import { chatApi, filesApi } from '@/services/endpoints'
 import { useToast } from '@/context/ToastContext'
 import { useAuth } from '@/context/AuthContext'
 import { errorMessage, formatDate, formatTime, initials } from '@/utils/format'
 import type { ChatMessage, SharedFile } from '@/types'
 
-const POLL_MS = 3000
+const POLL_MS = 5000
 const MAX_RENDERED = 200
 
 type TimelineItem =
@@ -26,6 +26,50 @@ function fileSize(bytes: number): string {
   return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`
 }
 
+function isImageFile(file: SharedFile): boolean {
+  if ((file.content_type || '').startsWith('image/')) return true
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(file.name)
+}
+
+/** Rename clipboard images to a stable name before sending through the file bridge. */
+function namedClipboardImage(blob: File, index: number): File {
+  const subtype = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg').toLowerCase()
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
+  const name = `screen-${stamp}${index ? `-${index + 1}` : ''}.${subtype}`
+  return new File([blob], name, { type: blob.type || 'image/png' })
+}
+
+/** Loads an image from the authenticated file bridge as an object URL. */
+function ChatImage({ computerId, file, onOpen }: {
+  computerId: number
+  file: SharedFile
+  onOpen: (url: string, name: string) => void
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    let objectUrl: string | null = null
+    void (async () => {
+      try {
+        const res = await fetch(`/api/files/${encodeURIComponent(file.id)}/download?computer_id=${computerId}`, { credentials: 'include' })
+        if (!res.ok) return
+        const blob = await res.blob()
+        objectUrl = URL.createObjectURL(blob)
+        if (!cancelled) setUrl(objectUrl)
+        else URL.revokeObjectURL(objectUrl)
+      } catch { /* keep the icon fallback */ }
+    })()
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [computerId, file.id])
+
+  if (!url) return <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-white/10 text-white/40"><ImageIcon className="h-5 w-5" /></div>
+  return (
+    <button type="button" onClick={() => onOpen(url, file.name)} title={`Открыть ${file.name}`} className="block overflow-hidden rounded-xl border border-white/10">
+      <img src={url} alt={file.name} className="h-16 w-20 object-cover transition hover:brightness-110" />
+    </button>
+  )
+}
+
 function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
   computerId: number
   computerName?: string
@@ -43,6 +87,7 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
   const [sending, setSending] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const lastIdRef = useRef(0)
@@ -178,6 +223,19 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
     finally { setUploading(false) }
   }
 
+  // Paste images straight from the OS clipboard (Win+Shift+S, PrintScreen,
+  // Ctrl+C in a viewer) with Ctrl+V in the message field - no extra button.
+  // Plain text paste is left untouched.
+  const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    const images = Array.from(event.clipboardData?.items || [])
+      .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
+      .map(item => item.getAsFile())
+      .filter((file): file is File => !!file)
+    if (!images.length) return
+    event.preventDefault()
+    void upload(images.map(namedClipboardImage))
+  }
+
   const download = async (file: SharedFile) => {
     try {
       await filesApi.download(computerId, file.id, file.name)
@@ -235,7 +293,7 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
             <div className="flex h-full flex-col items-center justify-center gap-2 py-8 text-center text-white/40">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/5"><MessageCircle className="h-5 w-5" /></div>
               <p className="text-[11px] font-semibold text-white/60">Пока тихо</p>
-              <p className="max-w-[210px] text-[10px] leading-relaxed">Напишите участникам или перетащите сюда файл — он появится в ленте.</p>
+              <p className="max-w-[210px] text-[10px] leading-relaxed">Напишите участникам, перетащите файл или вставьте картинку из буфера через Ctrl+V — всё появится в ленте.</p>
             </div>
           ) : timeline.map(item => {
             if (item.kind === 'file') {
@@ -244,7 +302,11 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
               return (
                 <div key={item.key} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <div className="flex w-[92%] max-w-[320px] items-center gap-2.5 rounded-2xl rounded-br-md border border-white/10 bg-white/[0.07] px-3 py-2.5">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 text-brand-300"><FileText className="h-4 w-4" /></div>
+                    {isImageFile(file) ? (
+                      <ChatImage computerId={computerId} file={file} onOpen={(url, name) => setLightbox({ url, name })} />
+                    ) : (
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500/20 text-brand-300"><FileText className="h-4 w-4" /></div>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[11px] font-semibold text-white/90">{file.name}</p>
                       <p className="text-[9px] text-white/40">{fileSize(file.size)} · {file.actor_username || 'system'} · {formatDate(file.created_at)}</p>
@@ -308,8 +370,9 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
         <input
           value={draft}
           onChange={e => setDraft(e.target.value)}
+          onPaste={handlePaste}
           maxLength={2000}
-          placeholder="Сообщение участникам…"
+          placeholder="Сообщение или Ctrl+V с картинкой…"
           aria-label="Сообщение в чат"
           className="min-w-0 flex-1 rounded-full border border-white/10 bg-white/[0.07] px-3.5 py-2.5 text-xs text-white outline-none transition placeholder:text-white/35 focus:border-brand-400 focus:bg-white/10"
         />
@@ -323,6 +386,14 @@ function ChatPanel({ computerId, computerName, active = true, onNewMessages }: {
         </button>
       </form>
       {uploading && <p className="px-3 pb-2 text-[10px] text-white/50">Загрузка файлов…</p>}
+
+      {lightbox && (
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-black/85 p-6" onClick={() => setLightbox(null)}>
+          <button type="button" onClick={() => setLightbox(null)} aria-label="Закрыть" className="absolute right-5 top-5 rounded-full bg-white/10 p-2 text-white hover:bg-white/20"><X className="h-5 w-5" /></button>
+          <img src={lightbox.url} alt={lightbox.name} className="max-h-[85vh] max-w-[92vw] rounded-xl object-contain shadow-2xl" onClick={e => e.stopPropagation()} />
+          <p className="max-w-[92vw] truncate text-xs text-white/60">{lightbox.name}</p>
+        </div>
+      )}
     </section>
   )
 }
