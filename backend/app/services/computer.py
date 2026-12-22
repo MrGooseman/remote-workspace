@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,14 @@ from app.config import get_settings
 from app.models import ComputerStatus, RemoteComputer
 from app.security.crypto import decrypt_secret, encrypt_secret
 from app.security.guac_token import encrypt_guac_token
+
+
+# VNC display presets: "quality" favours fidelity, "speed" favours reaction
+# time over a slow VPN link. "balanced" (default) uses the base values.
+VNC_PERF_PRESETS: dict[str, dict[str, str]] = {
+    "quality": {"color-depth": "24", "force_lossless": "true", "encodings": "zrle tight copyrect hextile zlib"},
+    "speed": {"color-depth": "8", "force_lossless": "false", "encodings": "tight copyrect hextile zlib"},
+}
 
 
 def get_vnc_password(computer: RemoteComputer) -> str | None:
@@ -52,18 +61,26 @@ def ensure_drive_dir(computer_id: int) -> Path:
     return directory
 
 
-async def check_reachable(host: str, port: int, timeout: float = 3.0) -> bool:
-    """TCP reachability probe."""
+async def measure_latency(host: str, port: int, timeout: float = 3.0) -> tuple[bool, float | None]:
+    """TCP reachability probe returning the connect latency in milliseconds."""
+    started = time.monotonic()
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
     except (OSError, asyncio.TimeoutError, ConnectionError):
-        return False
+        return False, None
+    latency_ms = round((time.monotonic() - started) * 1000, 1)
     writer.close()
     try:
         await writer.wait_closed()
     except OSError:
         pass
-    return True
+    return True, latency_ms
+
+
+async def check_reachable(host: str, port: int, timeout: float = 3.0) -> bool:
+    """TCP reachability probe."""
+    reachable, _ = await measure_latency(host, port, timeout)
+    return reachable
 
 
 async def refresh_status(db: AsyncSession, computer: RemoteComputer) -> ComputerStatus:
@@ -102,7 +119,7 @@ def build_guac_token(
         "rdp_username", "rdp_domain", "rdp_security", "ignore_cert", "disable_auth",
         "enable_wallpaper", "enable_font_smoothing", "enable_desktop_composition",
         "enable_theming", "enable_full_window_drag", "enable_menu_animations",
-        "screen_preset", "screen_width", "screen_height", "no_password", "shadow_mode",
+        "screen_preset", "screen_width", "screen_height", "no_password", "shadow_mode", "perf_preset",
         "enable_drive", "create_drive_path", "drive_name", "drive_path",
         "force_lossless", "disable_audio",
         "disable_bitmap_caching", "disable_offscreen_caching", "disable_gfx",
@@ -160,16 +177,19 @@ def build_guac_token(
         if not (can_control and computer.allow_control):
             connection_settings["disable-input"] = "true"
     else:
+        # Per-computer performance preset (admin UI): individual keys below
+        # still win over the preset, so a PC can be tuned by hand as well.
+        preset = VNC_PERF_PRESETS.get(str(extra.get("perf_preset") or ""), {})
         connection_settings = {
             **common,
             "read-only": "false" if (can_control and computer.allow_control) else "true",
-            "color-depth": str(extra.get("color-depth", 16)),
+            "color-depth": str(extra.get("color-depth", preset.get("color-depth", 16))),
             "username": "",
             "cursor": extra.get("cursor", "local"),
             # Tight first: far cheaper to decode than Ultra/ZRLE over a VPN
             # link, then the efficient lossless/rectangle encodings.
-            "encodings": extra.get("encodings", "tight zrle copyrect hextile zlib corre rre raw"),
-            "force-lossless": str(extra.get("force_lossless", "false")).lower(),
+            "encodings": extra.get("encodings", preset.get("encodings", "tight zrle copyrect hextile zlib corre rre raw")),
+            "force-lossless": str(extra.get("force_lossless", preset.get("force_lossless", "false"))).lower(),
         }
         if no_password:
             connection_settings["password"] = ""

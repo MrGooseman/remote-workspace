@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user, require_admin
 from app.database.session import get_db
-from app.models import ConnectionProtocol, ConnectionStatus, RemoteComputer, Role, User, UserComputer
+from app.models import ComputerStatus, ConnectionProtocol, ConnectionStatus, RemoteComputer, Role, User, UserComputer
 from app.schemas.computer import (
     ComputerCreate,
     ComputerPublic,
@@ -18,7 +18,7 @@ from app.schemas.computer import (
     ComputerUpdate,
 )
 from app.services.audit import log_event
-from app.services.computer import check_reachable, refresh_status, set_vnc_password
+from app.services.computer import check_reachable, measure_latency, set_vnc_password
 from app.services.connections import active_connections, finalize_connection, request_proxy_close
 
 router = APIRouter(prefix="/api/computers", tags=["computers"])
@@ -92,9 +92,10 @@ async def get_computer(computer_id: int, db: AsyncSession = Depends(get_db), use
 @router.get("/{computer_id}/status", response_model=ComputerStatusResponse)
 async def computer_status(computer_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)) -> ComputerStatusResponse:
     c = await _get_or_404(db, computer_id)
-    status_value = await refresh_status(db, c)
+    reachable, latency_ms = await measure_latency(c.host, c.port)
+    c.status = ComputerStatus.ONLINE if reachable else ComputerStatus.OFFLINE
     await db.commit()
-    return ComputerStatusResponse(id=c.id, status=status_value.value, reachable=status_value.value == "online")
+    return ComputerStatusResponse(id=c.id, status=c.status.value, reachable=reachable, latency_ms=latency_ms)
 
 
 # ---- admin -------------------------------------------------------------

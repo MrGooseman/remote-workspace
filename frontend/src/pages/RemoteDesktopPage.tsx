@@ -58,6 +58,7 @@ export default function RemoteDesktopPage() {
   panelOpenRef.current = panelOpen
   const [dragOver, setDragOver] = useState(false)
   const [ctrlAltDel, setCtrlAltDel] = useState(false)
+  const [latencyMs, setLatencyMs] = useState<number | null>(null)
 
   const computer_id = Number(computerId)
   const requestedMode: 'control' | 'view' = searchParams.get('mode') === 'view' ? 'view' : 'control'
@@ -261,6 +262,21 @@ export default function RemoteDesktopPage() {
     panelOpenRef.current = next
     setPanelOpen(next)
   }
+  // Latency indicator: TCP connect time from the server to this PC, measured
+  // by the backend status probe. Refreshed every 15 s while the page is open.
+  useEffect(() => {
+    let cancelled = false
+    const poll = async () => {
+      try {
+        const s = await computersApi.status(computer_id)
+        if (!cancelled) setLatencyMs(s.reachable && s.latency_ms != null ? s.latency_ms : null)
+      } catch { /* optional indicator */ }
+    }
+    void poll()
+    const id = window.setInterval(() => { if (!document.hidden) void poll() }, 15000)
+    return () => { cancelled = true; window.clearInterval(id) }
+  }, [computer_id])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && fullscreen) void setFullscreenMode(false)
@@ -389,7 +405,11 @@ export default function RemoteDesktopPage() {
               <div className="flex justify-between"><span className="text-white/45">Длительность</span><span className="font-mono text-white/85"><SessionTimer running={state === 'connected'} /></span></div>
               <div className="flex justify-between"><span className="text-white/45">Масштаб</span><span className="font-mono text-white/85">{Math.round(guac.scale * 100)}%</span></div>
               <div className="flex justify-between"><span className="text-white/45">Разрешение</span><span className="font-mono text-white/85">{guac.resolution.width}×{guac.resolution.height}</span></div>
+              <div className="flex justify-between"><span className="text-white/45">Отклик ПК</span><span className={`font-mono ${latencyMs === null ? 'text-white/40' : latencyMs > 250 ? 'text-rose-400' : latencyMs > 100 ? 'text-amber-300' : 'text-emerald-400'}`}>{latencyMs !== null ? `${latencyMs} мс` : '—'}</span></div>
             </div>
+            {latencyMs !== null && latencyMs > 100 && (
+              <p className="mt-2 text-[10px] leading-relaxed text-amber-300/80">Высокий отклик. Попробуйте «Качество VNC-экрана» → «Скорость» в настройках этого ПК и закройте тяжёлые вкладки.</p>
+            )}
           </div>
           <div className="h-px bg-white/10" />
           <div className="flex min-h-[320px] flex-1 flex-col">

@@ -34,6 +34,7 @@ class ComputerPublic(BaseModel):
     no_password: bool = False
     shadow_mode: bool = False
     shadow_active: bool = False
+    perf_preset: str = "balanced"
     created_at: str | None = None
 
     @classmethod
@@ -56,6 +57,7 @@ class ComputerPublic(BaseModel):
             no_password=bool(extra.get("no_password", False)),
             shadow_mode=bool(extra.get("shadow_mode", False)),
             shadow_active=bool(shadow_active),
+            perf_preset=str(extra.get("perf_preset") or "balanced"),
             id=c.id,
             public_id=public_code(c.id),
             name=c.name,
@@ -99,6 +101,7 @@ class ComputerStatusResponse(BaseModel):
     id: int
     status: str
     reachable: bool
+    latency_ms: float | None = None
 
 
 class ComputerTestResponse(BaseModel):

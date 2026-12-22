@@ -21,6 +21,7 @@ type ComputerForm = ComputerPayload & {
   screen_preset?: string
   no_password?: boolean
   shadow_mode?: boolean
+  perf_preset?: string
 }
 
 const blank: ComputerForm = {
@@ -29,6 +30,7 @@ const blank: ComputerForm = {
   screen_preset: DEFAULT_SCREEN_PRESET,
   no_password: false,
   shadow_mode: false,
+  perf_preset: 'balanced',
 }
 
 function toForm(c: Computer): ComputerForm {
@@ -40,6 +42,7 @@ function toForm(c: Computer): ComputerForm {
     screen_preset: screenPresetName(c.screen_preset, c.screen_width, c.screen_height),
     no_password: !!c.no_password,
     shadow_mode: !!c.shadow_mode,
+    perf_preset: c.perf_preset || 'balanced',
   }
 }
 
@@ -69,7 +72,7 @@ export default function ComputersPage() {
     if (!form) return
     setSaving(true)
     try {
-      const { clear_vnc_password, rdp_username, rdp_domain, rdp_security, screen_preset, no_password, shadow_mode, ...rest } = form
+      const { clear_vnc_password, rdp_username, rdp_domain, rdp_security, screen_preset, no_password, shadow_mode, perf_preset, ...rest } = form
       const preset = SCREEN_PRESETS[screen_preset || DEFAULT_SCREEN_PRESET] || SCREEN_PRESETS[DEFAULT_SCREEN_PRESET]
       const extra_settings = {
         ...(form.extra_settings || {}),
@@ -81,6 +84,7 @@ export default function ComputersPage() {
         screen_height: preset.height,
         no_password: !!no_password,
         shadow_mode: !!shadow_mode,
+        ...(form.protocol === 'rdp' ? {} : { perf_preset: perf_preset || 'balanced' }),
       }
       const payload = { ...rest, extra_settings, vnc_password: no_password ? undefined : form.vnc_password || undefined }
       if (editing) await computersApi.update(editing.id, { ...payload, clear_vnc_password, force })
@@ -200,6 +204,13 @@ export default function ComputersPage() {
           <Select label="Разрешение экрана" value={form.screen_preset || DEFAULT_SCREEN_PRESET} onChange={e => setForm({ ...form, screen_preset: e.target.value })}>
             {Object.entries(SCREEN_PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
           </Select>
+          {form.protocol !== 'rdp' && (
+            <Select label="Качество VNC-экрана" value={form.perf_preset || 'balanced'} onChange={e => setForm({ ...form, perf_preset: e.target.value })}>
+              <option value="balanced">Баланс (16 бит, Tight)</option>
+              <option value="quality">Качество (24 бита, без потерь)</option>
+              <option value="speed">Скорость (8 бит, Tight)</option>
+            </Select>
+          )}
           <div>
             <span className="label">Права управления</span>
             <Select value={form.allow_control ? 'control' : 'view'} onChange={e => setForm({ ...form, allow_control: e.target.value === 'control' })}>

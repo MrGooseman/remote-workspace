@@ -30,6 +30,7 @@ export interface Computer {
   no_password?: boolean
   shadow_mode?: boolean
   shadow_active?: boolean
+  perf_preset?: string
   created_at?: string | null
 }
 
