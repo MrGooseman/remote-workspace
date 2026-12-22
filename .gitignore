@@ -43,3 +43,6 @@ desktop/bundled-project/
 .idea/
 .DS_Store
 Thumbs.db
+
+# TS incremental build info
+*.tsbuildinfo
