@@ -9,7 +9,10 @@ import { useAuth } from '@/context/AuthContext'
 import { Badge, Button, Modal, Spinner, StatusDot } from '@/components/ui'
 import ChatPanel from '@/components/ChatPanel'
 import { computersApi, connectionsApi, filesApi } from '@/services/endpoints'
-import { useGuacamole, type GuacState } from '@/hooks/useGuacamole'
+import type { GuacState } from '@/hooks/useGuacamole'
+import GuacamoleViewer from '@/components/remote/GuacamoleViewer'
+import RustDeskViewer from '@/components/remote/RustDeskViewer'
+import { readRemoteEngine, saveRemoteEngine, type RemoteEngineId, type RemoteMetrics, type RemoteViewerHandle } from '@/components/remote/types'
 import type { Computer, ConnectionTicket } from '@/types'
 import { errorMessage, formatDuration } from '@/utils/format'
 import { DEFAULT_SCREEN_PRESET, SCREEN_PRESETS, screenPresetName } from '@/utils/screenPresets'
@@ -36,7 +39,11 @@ export default function RemoteDesktopPage() {
   const navigate = useNavigate()
   const { notify } = useToast()
   const { user } = useAuth()
-  const containerRef = useRef<HTMLDivElement>(null)
+  // Engine adapter: the page shell no longer talks to Guacamole directly.
+  const viewerRef = useRef<RemoteViewerHandle>(null)
+  const [engine, setEngine] = useState<RemoteEngineId>(readRemoteEngine)
+  const [metrics, setMetrics] = useState<RemoteMetrics | null>(null)
+  const [remoteClipboard, setRemoteClipboard] = useState('')
   const [computer, setComputer] = useState<Computer | null>(null)
   const [ticket, setTicket] = useState<ConnectionTicket | null>(null)
   const [ticketError, setTicketError] = useState('')
@@ -92,12 +99,16 @@ export default function RemoteDesktopPage() {
         const nextScreen = { width: preset.width, height: preset.height }
         setScreenPreset(presetName)
         setScreen(nextScreen)
-        const t = await connectionsApi.create({
-          computer_id, mode: requestedMode,
-          width: nextScreen.width, height: nextScreen.height, dpi: 96,
-        })
-        if (cancelled) return
-        setTicket(t)
+        // The RustDesk engine connects inside its own web client: no
+        // Guacamole ticket (and no VNC session) is created for it.
+        if (engine === 'guacamole') {
+          const t = await connectionsApi.create({
+            computer_id, mode: requestedMode,
+            width: nextScreen.width, height: nextScreen.height, dpi: 96,
+          })
+          if (cancelled) return
+          setTicket(t)
+        }
       } catch (err) {
         if (!cancelled) {
           const message = errorMessage(err)
@@ -108,7 +119,7 @@ export default function RemoteDesktopPage() {
     }
     void start()
     return () => { cancelled = true }
-  }, [computer_id, resolutionStorageKey, requestedMode])
+  }, [computer_id, resolutionStorageKey, requestedMode, engine])
 
   const setFullscreenMode = async (value: boolean) => {
     setFullscreen(value)
@@ -198,19 +209,20 @@ export default function RemoteDesktopPage() {
     if (!list.length) return
     try {
       for (const file of list) {
-        if (computer?.protocol === 'rdp' && ticket?.can_control) guac.sendFileToDrive(file)
+        if (computer?.protocol === 'rdp' && ticket?.can_control) viewerRef.current?.sendFile(file)
         await filesApi.upload(computer_id, file)
         notify(`Файл «${file.name}» отправлен в общий доступ`, 'success', computer_id)
       }
     } catch (err) { notify(errorMessage(err), 'error', computer_id) }
   }
 
-  const guac = useGuacamole({
-    ticket: ticket || ({ connection_ref: '', ws_url: '/ws/guac', token: '', mode: 'control', can_control: true, expires_in_seconds: 30 }),
-    container: containerRef,
-    canControl: ticket?.can_control ?? true,
-    onState: handleState,
-  })
+  // Stable callbacks: the viewers push these from effects.
+  const handleMetrics = useCallback((next: RemoteMetrics) => {
+    setMetrics(prev => prev && prev.scale === next.scale
+      && prev.resolution.width === next.resolution.width
+      && prev.resolution.height === next.resolution.height ? prev : next)
+  }, [])
+  const handleRemoteClipboard = useCallback((text: string) => setRemoteClipboard(text), [])
 
   const leave = async () => {
     // Intentional exit: suppress any idle auto-reconnect from this point.
@@ -236,7 +248,7 @@ export default function RemoteDesktopPage() {
         notify('Локальный буфер обмена пуст: сначала скопируйте текст на своём ПК (Ctrl+C)', 'error', computer_id)
         return
       }
-      guac.pasteTextToRemote(text) // clipboard stream, then Ctrl+V after delivery delay
+      viewerRef.current?.pasteText(text) // clipboard stream, then Ctrl+V after delivery delay
       notify(`Текст вставлен на удалённый ПК (${text.length} символов)`, 'success', computer_id)
     } catch {
       notify(navigator.clipboard
@@ -305,10 +317,26 @@ export default function RemoteDesktopPage() {
             onDragLeave={() => setDragOver(false)}
             onDrop={e => { e.preventDefault(); setDragOver(false); void uploadDroppedFiles(e.dataTransfer.files) }}
           >
-            <div ref={containerRef} className="overflow-hidden rounded-lg shadow-2xl" />
+            {engine === 'guacamole'
+              ? <GuacamoleViewer
+                  ref={viewerRef}
+                  ticket={ticket}
+                  canControl={ticket?.can_control ?? true}
+                  onState={handleState}
+                  onRemoteClipboard={handleRemoteClipboard}
+                  onMetrics={handleMetrics}
+                />
+              : <RustDeskViewer
+                  ref={viewerRef}
+                  ticket={null}
+                  canControl
+                  onState={handleState}
+                  onRemoteClipboard={handleRemoteClipboard}
+                  onMetrics={handleMetrics}
+                />}
           </div>
 
-          {!ticket && !ticketError && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-white/70">
+          {engine === 'guacamole' && !ticket && !ticketError && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-white/70">
             <Spinner className="h-9 w-9 text-brand-400" />
             <p className="text-sm font-medium">Устанавливаем защищённое соединение…</p>
             <p className="text-xs text-white/40">Проверяем права и подготавливаем VNC-сессию</p>
@@ -361,10 +389,28 @@ export default function RemoteDesktopPage() {
             <button onClick={() => setPanelOpen(false)} aria-label="Закрыть панель" className="rounded-lg p-1.5 text-white/60 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
           </div>
           <div className="space-y-2">
-            {ticket?.can_control && (
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-xs text-white/70" title="Движок отображения экрана. RustDesk — бета, требует self-hosted hbbs/hbbr.">
+              <span>Движок экрана <span className="text-[9px] font-bold uppercase text-amber-300">бета</span></span>
+              <select value={engine} onChange={e => {
+                const next = e.target.value as RemoteEngineId
+                saveRemoteEngine(next)
+                setEngine(next)
+                notify('Движок переключён — перезагружаю экран', 'info', computer_id)
+                window.setTimeout(() => window.location.reload(), 400)
+              }} className="max-w-[130px] bg-transparent text-white outline-none" aria-label="Движок экрана">
+                <option value="guacamole" className="text-ink-800">Guacamole (VNC)</option>
+                <option value="rustdesk" className="text-ink-800">RustDesk (бета)</option>
+              </select>
+            </label>
+            {engine === 'guacamole' && ticket?.can_control && (
               <button onClick={e => void pasteLocalClipboard(e)} title="Вставить текст из локального буфера обмена на удалённый ПК" className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-2.5 py-2 text-xs font-semibold text-white shadow hover:bg-brand-500" aria-label="Вставить текст с моего ПК">
                 <ClipboardPaste className="h-4 w-4" /> Вставить текст
               </button>
+            )}
+            {engine === 'rustdesk' && (
+              <p className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-[11px] leading-relaxed text-white/45">
+                Ввод, буфер обмена и файлы работают внутри окна RustDesk.
+              </p>
             )}
             <div className="grid grid-cols-2 gap-2">
               <button onClick={() => void setFullscreenMode(!fullscreen)} className="flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-xs font-semibold text-white/75 hover:bg-white/10 hover:text-white" aria-label="Полный экран">
@@ -387,8 +433,8 @@ export default function RemoteDesktopPage() {
             <div className="mt-3 space-y-2.5 text-xs">
               <div className="flex justify-between"><span className="text-white/45">Статус</span><span className="font-medium text-white/85">{stateLabels[state]}</span></div>
               <div className="flex justify-between"><span className="text-white/45">Длительность</span><span className="font-mono text-white/85"><SessionTimer running={state === 'connected'} /></span></div>
-              <div className="flex justify-between"><span className="text-white/45">Масштаб</span><span className="font-mono text-white/85">{Math.round(guac.scale * 100)}%</span></div>
-              <div className="flex justify-between"><span className="text-white/45">Разрешение</span><span className="font-mono text-white/85">{guac.resolution.width}×{guac.resolution.height}</span></div>
+              <div className="flex justify-between"><span className="text-white/45">Масштаб</span><span className="font-mono text-white/85">{metrics ? `${Math.round(metrics.scale * 100)}%` : '—'}</span></div>
+              <div className="flex justify-between"><span className="text-white/45">Разрешение</span><span className="font-mono text-white/85">{metrics && metrics.resolution.width ? `${metrics.resolution.width}×${metrics.resolution.height}` : '—'}</span></div>
             </div>
           </div>
           <div className="h-px bg-white/10" />
@@ -396,7 +442,7 @@ export default function RemoteDesktopPage() {
             <ChatPanel computerId={computer_id} computerName={computer?.name} onNewMessages={handleNewChatMessages} />
           </div>
           {ticket?.can_control && <div className="mt-auto space-y-2">
-            <Button variant="secondary" className="w-full !bg-white/10 !text-white hover:!bg-white/15 !border-white/10" onClick={e => { guac.sendChord([0xffe3, 0xffe9, 0xffff]); setCtrlAltDel(true); setTimeout(() => setCtrlAltDel(false), 1200); e.currentTarget.blur() }}>
+            <Button variant="secondary" className="w-full !bg-white/10 !text-white hover:!bg-white/15 !border-white/10" onClick={e => { viewerRef.current?.sendChord([0xffe3, 0xffe9, 0xffff]); setCtrlAltDel(true); setTimeout(() => setCtrlAltDel(false), 1200); e.currentTarget.blur() }}>
               <Keyboard className="h-4 w-4" /> Ctrl+Alt+Del {ctrlAltDel && <span className="text-emerald-400">✓</span>}
             </Button>
             <div className="grid grid-cols-2 gap-2">
@@ -418,23 +464,23 @@ export default function RemoteDesktopPage() {
                 { label: 'Esc', keys: [0xff1b] },
                 { label: 'PrintScreen', keys: [0xff61] },
               ].map(item => (
-                <button key={item.label} type="button" onClick={e => { guac.sendChord(item.keys); e.currentTarget.blur() }}
+                <button key={item.label} type="button" onClick={e => { viewerRef.current?.sendChord(item.keys); e.currentTarget.blur() }}
                   className="rounded-lg border border-white/10 bg-white/5 px-2 py-2 text-[10px] font-semibold text-white/75 hover:bg-white/10 hover:text-white">
                   {item.label}
                 </button>
               ))}
             </div>
-            <button type="button" disabled={!guac.remoteClipboard}
-              title={guac.remoteClipboard ? 'Записать последний скопированный с удалённого ПК текст в локальный буфер' : 'Сначала скопируйте текст на удалённом ПК (Ctrl+C), затем нажмите'}
+            <button type="button" disabled={!remoteClipboard}
+              title={remoteClipboard ? 'Записать последний скопированный с удалённого ПК текст в локальный буфер' : 'Сначала скопируйте текст на удалённом ПК (Ctrl+C), затем нажмите'}
               onClick={async e => {
                 e.currentTarget.blur()
-                const ok = await guac.copyRemoteClipboard()
+                const ok = await (viewerRef.current?.copyRemoteClipboard() ?? Promise.resolve(false))
                 notify(ok ? 'Общий буфер скопирован локально' : 'Браузер запретил запись в буфер', ok ? 'success' : 'error', computer_id)
               }}
               className="w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white/75 hover:bg-white/10 disabled:opacity-40">
               Скопировать общий буфер локально
             </button>
-            {!guac.remoteClipboard && <p className="text-[11px] leading-relaxed text-white/45">Буфер пуст: выделите текст на удалённом ПК и нажмите Ctrl+C — кнопка станет активной.</p>}
+            {!remoteClipboard && <p className="text-[11px] leading-relaxed text-white/45">Буфер пуст: выделите текст на удалённом ПК и нажмите Ctrl+C — кнопка станет активной.</p>}
             <p className="text-[11px] leading-relaxed text-white/35">Ctrl+C на общем столе → буфер всех участников; Ctrl+V вставляет локальный буфер в общий стол. Для вставки локального текста есть одна кнопка — «Вставить текст» сверху в этой панели.</p>
             <p className="text-[11px] leading-relaxed text-white/35">Управление несколькими пользователями может конфликтовать. Координируйте действия.</p>
           </div>}
