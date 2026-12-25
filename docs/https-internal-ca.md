@@ -24,6 +24,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\generate-internal-ce
 
 ## 2. Доверить CA на сервере и клиентских ПК
 
+### Автоматически одной командой (рекомендуется)
+
+Сервер отдаёт публичный `ca.crt` по `http://26.8.80.0/ca.crt` (доступен даже до установки сертификата). На каждом клиентском ПК выполните:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm http://26.8.80.0/trust-ca.ps1)))"
+```
+
+Скрипт [`scripts/trust-internal-ca.ps1`](../scripts/trust-internal-ca.ps1) скачивает CA, сверяет **отпечаток** с зашитым значением и ставит сертификат в `CurrentUser\Root` — права администратора не нужны. Для доверия всей машиной (все пользователи + системные службы) от имени администратора задайте переменную `RW_CA_MACHINE=1`:
+
+```powershell
+$env:RW_CA_MACHINE='1'; powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm http://26.8.80.0/trust-ca.ps1)))"
+```
+
+### Вручную
+
 Один раз на каждом ПК (обычные пользователи могут поставить в «Доверенные корневые центры сертификации» → «Текущий пользователь», без прав администратора):
 
 ```powershell
@@ -31,6 +47,8 @@ certutil -user -addstore -f Root "C:\путь\к\remote-workspace\certs\ca.crt"
 ```
 
 Либо для всей машины от имени администратора: `certutil -addstore -f Root ca.crt`, либо через GPO (Trusted Root Certification Authorities).
+
+> Если CA перегенерирован, отпечаток меняется — обновите `$ExpectedThumbprint` в `scripts/trust-internal-ca.ps1` (или просто скопируйте новый `ca.crt` и установите вручную).
 
 ## 3. Включить HTTPS в конфиге
 

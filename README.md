@@ -324,7 +324,12 @@ docker compose exec backend alembic upgrade head
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\generate-internal-certs.ps1
-certutil -user -addstore -f Root certs\ca.crt
+```
+
+На каждом клиентском ПК доверие ставится одной командой (без прав администратора):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm http://26.8.80.0/trust-ca.ps1)))"
 ```
 
 Затем установите `SESSION_COOKIE_SECURE=true`, `https://...` в `PUBLIC_BASE_URL`/`CORS_ORIGINS` и `docker compose up -d --build nginx backend`. Подробно: [docs/https-internal-ca.md](docs/https-internal-ca.md).
