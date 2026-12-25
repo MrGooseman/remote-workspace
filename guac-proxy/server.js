@@ -111,6 +111,27 @@ const guacServer = new GuacamoleLite(
     {}
 );
 
+// ---- WebSocket heartbeat ----------------------------------------------
+// A frozen tab, laptop sleep or dropped VPN leaves half-open sockets that
+// would otherwise linger as ghost sessions until the OS TCP timeout.
+// Browsers answer protocol pings automatically; two missed rounds = dead.
+const HEARTBEAT_MS = 30000;
+const heartbeatTimer = setInterval(() => {
+    for (const ws of guacServer.webSocketServer.clients) {
+        if (ws._rwAlive === false) {
+            try { ws.terminate(); } catch (e) { /* already gone */ }
+            continue;
+        }
+        ws._rwAlive = false;
+        try { ws.ping(); } catch (e) { /* already gone */ }
+    }
+}, HEARTBEAT_MS);
+heartbeatTimer.unref();
+guacServer.webSocketServer.on('connection', (ws) => {
+    ws._rwAlive = true;
+    ws.on('pong', () => { ws._rwAlive = true; });
+});
+
 const MAX_CLIPBOARD_BYTES = 1024 * 1024
 const clientClipboardStreams = new WeakMap()
 const serverClipboardStreams = new WeakMap()
@@ -473,6 +494,7 @@ controlServer.listen(CONTROL_PORT, BIND, () => console.log('[guac-proxy] control
 
 function shutdown() {
     console.log('[guac-proxy] shutting down');
+    clearInterval(heartbeatTimer);
     try { for (const c of byTunnel.values()) { try { c.close(); } catch {} } } catch {}
     wsServer.close(() => process.exit(0));
     controlServer.close(() => process.exit(0));

@@ -318,6 +318,17 @@ docker compose exec backend alembic upgrade head
 
 ---
 
+### HTTPS (внутренний CA)
+
+Для работы по HTTPS в закрытой сети (Radmin/AssistNet) без публичного домена:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\generate-internal-certs.ps1
+certutil -user -addstore -f Root certs\ca.crt
+```
+
+Затем установите `SESSION_COOKIE_SECURE=true`, `https://...` в `PUBLIC_BASE_URL`/`CORS_ORIGINS` и `docker compose up -d --build nginx backend`. Подробно: [docs/https-internal-ca.md](docs/https-internal-ca.md).
+
 ## Документация
 
 - **[RUNBOOK — что запускать, если всё лягло](docs/RUNBOOK.md)**
@@ -326,6 +337,8 @@ docker compose exec backend alembic upgrade head
 - [Установка и развёртывание](docs/deployment.md)
 - [Настройка Windows 7 и VNC](docs/windows7-vnc.md)
 - [Безопасность и сеть](docs/security.md)
+
+- [HTTPS через внутренний CA](docs/https-internal-ca.md)
 - [Диагностика и устранение неисправностей](docs/troubleshooting.md)
 - [Резервное копирование и обновление](docs/backup-and-update.md)
 - [Описание API (OpenAPI)](http://localhost/docs) — после запуска сервиса

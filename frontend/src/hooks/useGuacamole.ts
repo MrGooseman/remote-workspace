@@ -203,8 +203,33 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
         document.addEventListener('keyup', guardLocalKeys, true)
 
         const mouse = new Guacamole.Mouse(display.getElement())
-        mouse.onmousedown = mouse.onmouseup = mouse.onmousemove = (mouseState: any) => {
-          client.sendMouseState(mouseState, true)
+        // Coalesce mouse moves to one message per animation frame: during fast
+        // movement only the latest position matters, and sending every event
+        // floods the tunnel (and the remote side lags behind the cursor).
+        // Button events are sent immediately so clicks never feel delayed.
+        let pendingMove: Record<string, unknown> | null = null
+        let moveFrame = 0
+        const flushMove = () => {
+          moveFrame = 0
+          const latest = pendingMove
+          pendingMove = null
+          if (!latest) return
+          try { client.sendMouseState(latest, true) } catch { /* session closed */ }
+        }
+        const sendImmediately = (mouseState: any) => {
+          pendingMove = null
+          try { client.sendMouseState(mouseState, true) } catch { /* session closed */ }
+        }
+        mouse.onmousedown = sendImmediately
+        mouse.onmouseup = sendImmediately
+        mouse.onmousemove = (mouseState: any) => {
+          // Copy the fields: Guacamole reuses/mutates its state object.
+          pendingMove = {
+            x: mouseState.x, y: mouseState.y,
+            left: mouseState.left, middle: mouseState.middle, right: mouseState.right,
+            up: mouseState.up, down: mouseState.down,
+          }
+          if (!moveFrame) moveFrame = window.requestAnimationFrame(flushMove)
         }
         mouseRef.current = mouse
 

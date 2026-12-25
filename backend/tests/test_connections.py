@@ -178,6 +178,24 @@ async def test_vnc_ticket_prefers_fast_encodings(client, app):
     assert settings["color-depth"] == "16"
     assert settings["force-lossless"] == "false"
     assert settings["cursor"] == "local"
+    # Balanced is the default: no Tight tuning is forced.
+    assert "compress-level" not in settings and "quality-level" not in settings
+
+    # The "speed" preset lowers colour depth and JPEG quality (Tight tuning).
+    # (Admin is already logged in; create the second PC directly.)
+    speed_created = await client.post("/api/computers", json={
+        "name": "Win7-speed", "host": "127.0.0.1", "port": 5900,
+        "protocol": "vnc", "vnc_password": "p", "extra_settings": {"perf_preset": "speed"},
+    })
+    assert speed_created.status_code == 201, speed_created.text
+    speed_id = speed_created.json()["id"]
+    speed = await client.post("/api/connections", json={"computer_id": speed_id, "mode": "control"})
+    assert speed.status_code == 201, speed.text
+    speed_settings = decrypt_guac_token(speed.json()["token"])["connection"]["settings"]
+    assert speed_settings["color-depth"] == "8"
+    assert speed_settings["quality-level"] == "2"
+    assert speed_settings["compress-level"] == "6"
+    assert speed_settings["encodings"].split()[0] == "tight"
 
 
 async def test_internal_callbacks_require_token(client, app):

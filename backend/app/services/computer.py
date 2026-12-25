@@ -18,8 +18,17 @@ from app.security.guac_token import encrypt_guac_token
 # VNC display presets: "quality" favours fidelity, "speed" favours reaction
 # time over a slow VPN link. "balanced" (default) uses the base values.
 VNC_PERF_PRESETS: dict[str, dict[str, str]] = {
-    "quality": {"color-depth": "24", "force_lossless": "true", "encodings": "zrle tight copyrect hextile zlib"},
-    "speed": {"color-depth": "8", "force_lossless": "false", "encodings": "tight copyrect hextile zlib"},
+    "quality": {
+        "color-depth": "24", "force_lossless": "true",
+        "encodings": "zrle tight copyrect hextile zlib",
+        "compress-level": "9", "quality-level": "9",
+    },
+    "speed": {
+        "color-depth": "8", "force_lossless": "false",
+        "encodings": "tight copyrect hextile zlib",
+        # Low JPEG quality + moderate zlib: smallest frames, fastest decode.
+        "compress-level": "6", "quality-level": "2",
+    },
 }
 
 
@@ -120,6 +129,7 @@ def build_guac_token(
         "enable_wallpaper", "enable_font_smoothing", "enable_desktop_composition",
         "enable_theming", "enable_full_window_drag", "enable_menu_animations",
         "screen_preset", "screen_width", "screen_height", "no_password", "shadow_mode", "perf_preset",
+        "compress-level", "quality-level",
         "enable_drive", "create_drive_path", "drive_name", "drive_path",
         "force_lossless", "disable_audio",
         "disable_bitmap_caching", "disable_offscreen_caching", "disable_gfx",
@@ -191,6 +201,12 @@ def build_guac_token(
             "encodings": extra.get("encodings", preset.get("encodings", "tight zrle copyrect hextile zlib corre rre raw")),
             "force-lossless": str(extra.get("force_lossless", preset.get("force_lossless", "false"))).lower(),
         }
+        # Tight tuning is only sent when configured (preset or per-PC override),
+        # so the default "balanced" behaviour stays exactly as before.
+        for tuning_key in ("compress-level", "quality-level"):
+            tuning_value = extra.get(tuning_key, preset.get(tuning_key))
+            if tuning_value is not None:
+                connection_settings[tuning_key] = str(tuning_value)
         if no_password:
             connection_settings["password"] = ""
         elif password is not None:
