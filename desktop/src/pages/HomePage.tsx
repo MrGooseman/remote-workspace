@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   Play, Square, RotateCw, ExternalLink, Monitor, Server, Activity, Radio,
-  ShieldCheck, AlertTriangle, CheckCircle2, RefreshCw, ScrollText, Settings, History,
+  ShieldCheck, AlertTriangle, CheckCircle2, RefreshCw, ScrollText, Settings, History, Download,
 } from 'lucide-react'
 import { useApp, Modal } from '../App'
 import { api } from '../services/ipc'
@@ -168,6 +168,7 @@ export default function HomePage() {
             {settings?.role !== 'user' && <button className="btn" onClick={() => openWeb('/app/users', 'users')}><ShieldCheck /> Открыть админ-панель</button>}
             <button className="btn ghost" onClick={() => go('services')}><Server /> Службы</button>
             <button className="btn ghost" onClick={() => openWeb('/app/history', 'history')}><History /> История</button>
+            <button className="btn ghost" onClick={() => openWeb('/app/settings', 'downloads')}><Download /> Программы (VNC / Radmin VPN)</button>
             <button className="btn ghost" onClick={() => go('settings')}><Settings /> Настройки</button>
             <button className="btn ghost" onClick={() => go('logs')}><ScrollText /> Посмотреть логи</button>
           </div>

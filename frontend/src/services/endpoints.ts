@@ -87,6 +87,23 @@ export const connectionsApi = {
     get<Paginated<ConnectionLogEntry>>('/api/connections/history' + qs(params)),
 }
 
+export interface SoftwareItem {
+  key: string
+  title: string
+  description: string
+  kind: 'vnc' | 'radminvpn'
+  filename: string
+  size: number | null
+  sha256: string
+  official_url: string
+  available: boolean
+}
+
+export const downloadsApi = {
+  list: () => get<SoftwareItem[]>('/api/downloads'),
+  download: (key: string, filename: string) => apiDownload(`/api/downloads/${encodeURIComponent(key)}/download`, filename),
+}
+
 export const adminApi = {
   logs: (params: { q?: string; action?: string; computer_id?: number; unassigned?: boolean; limit?: number; offset?: number }) =>
     get<Paginated<AuditEntry>>('/api/admin/logs' + qs(params)),

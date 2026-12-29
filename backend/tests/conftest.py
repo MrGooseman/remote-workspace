@@ -17,6 +17,8 @@ os.environ["ADMIN_USERNAME"] = "admin"
 os.environ["ADMIN_PASSWORD"] = ""  # don't auto-bootstrap in tests
 os.environ["GUACD_PRECHECK"] = "false"  # no guacd in unit tests
 os.environ["TESTING"] = "true"  # CSRF disabled for API unit tests
+# Unit tests use http://test, so a Secure cookie from local .env must not apply.
+os.environ["SESSION_COOKIE_SECURE"] = "false"
 
 
 @pytest.fixture(autouse=True)

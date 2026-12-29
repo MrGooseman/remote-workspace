@@ -12,6 +12,8 @@ services:
       - backend_data:/app/data
       # Shared with guacd: chat uploads appear on the RDP drive in Windows.
       - rw_shared_files:/app/data/shared_files
+      # Verified third-party installers served to all authenticated users.
+      - ./downloads:/app/downloads:ro
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped

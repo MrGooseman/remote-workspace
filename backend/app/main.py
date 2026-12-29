@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import activity, admin, auth, chat, computers, connections, files, health, notifications, users
+from app.api import activity, admin, auth, chat, computers, connections, downloads, files, health, notifications, users
 from app.config import get_settings
 from app.database.base import Base
 from app.database.session import dispose_engine, get_engine, get_session_factory
@@ -110,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(computers.router)
     app.include_router(connections.router)
     app.include_router(notifications.router)
+    app.include_router(downloads.router)
     app.include_router(admin.router)
 
     @app.exception_handler(Exception)

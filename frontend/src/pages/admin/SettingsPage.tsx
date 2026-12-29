@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Server, ShieldCheck, Info, Monitor } from 'lucide-react'
 import PageHeader from '@/components/PageHeader'
+import SoftwareDownloads from '@/components/SoftwareDownloads'
 import { LoadingState } from '@/components/ui'
 import { adminApi } from '@/services/endpoints'
 import { useToast } from '@/context/ToastContext'
@@ -62,6 +63,11 @@ export default function SettingsPage() {
             </div>)}
           </div>
         </section>)}
+      </div>
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-bold text-ink-900">Программы для пользователей</h2>
+        <SoftwareDownloads />
       </div>
 
       <div className="flex gap-3 rounded-2xl border border-brand-100 bg-brand-50/70 p-4">

@@ -13,10 +13,16 @@ import ComputersPage from '@/pages/admin/ComputersPage'
 import ConnectionsPage from '@/pages/admin/ConnectionsPage'
 import LogsPage from '@/pages/admin/LogsPage'
 import SettingsPage from '@/pages/admin/SettingsPage'
+import UserSettingsPage from '@/pages/UserSettingsPage'
 
 function HomePage() {
   const { user } = useAuth()
   return user?.role === 'admin' ? <OverviewPage /> : <DashboardPage />
+}
+
+function SettingsRoute() {
+  const { user } = useAuth()
+  return user?.role === 'admin' ? <SettingsPage /> : <UserSettingsPage />
 }
 
 function Protected({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
@@ -41,7 +47,7 @@ export default function App() {
         <Route path="/app/computers" element={<Protected adminOnly><ComputersPage /></Protected>} />
         <Route path="/app/connections" element={<Protected adminOnly><ConnectionsPage /></Protected>} />
         <Route path="/app/logs" element={<Protected adminOnly><LogsPage /></Protected>} />
-        <Route path="/app/settings" element={<Protected adminOnly><SettingsPage /></Protected>} />
+        <Route path="/app/settings" element={<SettingsRoute />} />
       </Route>
       <Route path="/desktop/:computerId" element={<Protected><RemoteDesktopPage /></Protected>} />
       <Route path="*" element={<Navigate to="/app" replace />} />

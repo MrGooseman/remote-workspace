@@ -344,6 +344,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create
 - [Безопасность и сеть](docs/security.md)
 
 - [HTTPS через внутренний CA](docs/https-internal-ca.md)
+
+- [Раздача установщиков VNC и Radmin VPN](docs/software-downloads.md)
 - [Диагностика и устранение неисправностей](docs/troubleshooting.md)
 - [Резервное копирование и обновление](docs/backup-and-update.md)
 - [Описание API (OpenAPI)](http://localhost/docs) — после запуска сервиса

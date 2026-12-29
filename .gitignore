@@ -8,6 +8,8 @@
 backend/data/
 data/
 certs/
+# Local copies of third-party installers (never commit binaries).
+downloads/
 *.pem
 *.key
 *.log

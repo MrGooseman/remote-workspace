@@ -21,6 +21,7 @@ const adminNav = [
 const userNav = [
   { to: '/app', label: 'Рабочий стол', icon: LayoutDashboard, end: true },
   { to: '/app/history', label: 'История', icon: ScrollText },
+  { to: '/app/settings', label: 'Настройки', icon: Settings },
 ]
 
 type NoticeFilter = 'all' | 'error' | 'success'
