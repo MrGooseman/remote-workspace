@@ -64,7 +64,13 @@ SESSION_COOKIE_SECURE=true
 
 > `SESSION_COOKIE_SECURE=true` включать **только** вместе с HTTPS — иначе вход по HTTP перестанет работать.
 
-Открыть порт 443 в брандмауэре Windows для `26.0.0.0/8` (от имени администратора):
+Открыть порт 443 в брандмауэре Windows для `26.0.0.0/8` (от имени администратора). Проще всего запустить скрипт с само-повышением прав — он сам запросит UAC и создаст/обновит оба правила (80 и 443):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\allow-https-firewall.ps1
+```
+
+Или вручную одной командой от имени администратора:
 
 ```powershell
 New-NetFirewallRule -DisplayName "Remote Workspace HTTPS (AssistNet)" -Direction Inbound `
@@ -95,3 +101,17 @@ docker compose restart nginx
 ## При новом сервере / другом адресе Radmin
 
 Сгенерируйте новые сертификаты с новым `-ServerIp`, замените `26.8.80.0` в `docker-compose.yml`, `.env` и правиле брандмауэра, и установите новый `ca.crt` на клиентские ПК (старый CA можно удалить из хранилища).
+
+## Диагностика: «Не удалось связаться с сервером» на удалённом ПК
+
+1. **Порт 443 закрыт в брандмауэре сервера** (самая частая причина): на сервере запустите `scripts\allow-https-firewall.ps1` (нужен UAC). Проверить:
+   ```powershell
+   Get-NetFirewallRule -Direction Inbound -Enabled True | Where-Object { ($_ | Get-NetFirewallPortFilter).LocalPort -contains 443 }
+   ```
+   Должно вернуть `Remote Workspace HTTPS (AssistNet)`.
+2. **Удалённый ПК не доверяет внутреннему CA**: на удалённом ПК по HTTP (порт 80 доступен без HTTPS) выполните:
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm http://26.8.80.0/trust-ca.ps1)))"
+   ```
+3. **Сервер доступен, но ошибка только при скачивании**: проверьте `https://26.8.80.0/api/downloads` (должен ответить `401` без входа, `200` с сессией) и `docker compose logs rw-backend`.
+
