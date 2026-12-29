@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Download, ExternalLink, MonitorDown, ShieldCheck, Loader2 } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { Download, ExternalLink, MonitorDown, ShieldCheck, Loader2, AlertTriangle, RefreshCw } from 'lucide-react'
 import { Badge, LoadingState } from '@/components/ui'
 import { downloadsApi, type SoftwareItem } from '@/services/endpoints'
 import { useToast } from '@/context/ToastContext'
@@ -15,11 +15,17 @@ function formatSize(size: number | null): string {
 export default function SoftwareDownloads() {
   const { notify } = useToast()
   const [items, setItems] = useState<SoftwareItem[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
-  useEffect(() => {
-    downloadsApi.list().then(setItems).catch(err => notify(errorMessage(err), 'error'))
+  const load = useCallback(() => {
+    setError(null)
+    downloadsApi.list()
+      .then(data => { setItems(data); setError(null) })
+      .catch(err => { setError(errorMessage(err)); notify(errorMessage(err), 'error') })
   }, [notify])
+
+  useEffect(() => { load() }, [load])
 
   const download = async (item: SoftwareItem) => {
     setBusy(item.key)
@@ -33,6 +39,20 @@ export default function SoftwareDownloads() {
     }
   }
 
+  if (error && !items) {
+    return (
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
+        <div className="flex items-center gap-2 text-sm text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>Не удалось загрузить список установщиков: {error}</span>
+        </div>
+        <button type="button" onClick={load}
+          className="inline-flex items-center gap-2 rounded-xl border border-ink-200 px-3 py-2 text-xs font-semibold text-ink-700 hover:bg-ink-50">
+          <RefreshCw className="h-3.5 w-3.5" /> Повторить
+        </button>
+      </div>
+    )
+  }
   if (!items) return <LoadingState />
 
   const vnc = items.filter(i => i.kind === 'vnc')

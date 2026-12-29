@@ -24,6 +24,7 @@ async def test_downloads_available_to_regular_user(client, app, tmp_path, monkey
 
     r = await client.get("/api/downloads")
     assert r.status_code == 200, r.text
+    assert (await client.get("/api/downloads/")).status_code == 200
     items = {i["key"]: i for i in r.json()}
     assert items["tightvnc64"]["available"] is True
     assert items["tightvnc64"]["size"] == len(payload)

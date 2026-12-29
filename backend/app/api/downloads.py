@@ -60,6 +60,7 @@ def _item_path(filename: str) -> Path:
 
 
 @router.get("", response_model=list[dict[str, Any]])
+@router.get("/", response_model=list[dict[str, Any]], include_in_schema=False)
 async def list_downloads(user: User = Depends(get_current_user)) -> list[dict[str, Any]]:
     """List installers available to every authenticated user (admin or not)."""
     result: list[dict[str, Any]] = []
