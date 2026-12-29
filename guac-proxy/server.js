@@ -342,11 +342,35 @@ function extractClipboardStreams(payload, conn, held) {
     return out.length ? out.join(';') + (String(payload || '').endsWith(';') ? ';' : '') : ''
 }
 
+// A single WebSocket frame containing only mouse/key instructions needs no
+// clipboard/ack parsing at all. Fast-pathing it keeps input latency minimal.
+const INPUT_ONLY_RE = /^(?:\d+\.(?:mouse|key),[^;]*;?)+$/;
+
 function attachClipboardBridge(conn, canControl) {
     const heldClipboardStreams = new Map()
+    // guacd terminates a user ("User is not responding") if it gets no sync
+    // echo within ~30 s of a frame. A hidden browser tab still answers WebSocket
+    // protocol pings, but stops echoing sync, so guacd drops the shared session
+    // while the backend keeps a stale active connection that breaks later joins.
+    // Echo the last guacd sync from the proxy when the browser has been silent.
+    let lastSync = null
+    let lastClientMessage = Date.now()
+    const syncKeepalive = setInterval(() => {
+        if (lastSync && Date.now() - lastClientMessage >= 12000) {
+            try { conn.sendMessageToGuacd(lastSync) } catch (e) { /* guacd gone */ }
+        }
+    }, 10000)
+    syncKeepalive.unref?.()
+    conn.webSocket.once('close', () => clearInterval(syncKeepalive))
     conn.webSocket.removeAllListeners('message')
     conn.webSocket.on('message', (message) => {
+        lastClientMessage = Date.now()
         const payload = message.toString()
+        if (INPUT_ONLY_RE.test(payload)) {
+            // Viewers must never forward input; controllers send it untouched.
+            if (canControl) conn.sendMessageToGuacd(payload)
+            return
+        }
         const safePayload = stripInjectedAcks(payload, conn)
         if (canControl) {
             let forwarded
@@ -369,6 +393,9 @@ function attachClipboardBridge(conn, canControl) {
 
     const originalSend = conn.send.bind(conn)
     conn.send = (message) => {
+        const raw = String(message || '')
+        const sync = /(\d+\.sync,\d+\.\d+;?)/.exec(raw)
+        if (sync) lastSync = sync[1].endsWith(';') ? sync[1] : sync[1] + ';'
         originalSend(message)
         for (const text of collectClipboardInstructions(message, serverClipboardStreams, conn)) {
             broadcastClipboard(conn, text)
@@ -423,6 +450,11 @@ function stripInputInstructions(payload) {
 }
 
 guacServer.on('open', (conn) => {
+    // Guacamole-lite opens the guacd leg with Net.connect() defaults (Nagle
+    // enabled). Small mouse/key instructions then wait for delayed ACKs,
+    // adding 40-200 ms of input lag on VPN links. Disable Nagle on both legs.
+    try { conn.guacdClient?.guacdConnection?.setNoDelay?.(true) } catch (e) { /* optional */ }
+    try { conn.webSocket?._socket?.setNoDelay?.(true) } catch (e) { /* optional */ }
     const canControl = String(conn.query.can_control || 'true') !== 'false'
     if (conn.webSocket) attachClipboardBridge(conn, canControl)
     const ref = refOf(conn);

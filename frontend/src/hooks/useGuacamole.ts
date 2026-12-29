@@ -209,8 +209,10 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
         // Button events are sent immediately so clicks never feel delayed.
         let pendingMove: Record<string, unknown> | null = null
         let moveFrame = 0
+        let lastFlush = 0
         const flushMove = () => {
           moveFrame = 0
+          lastFlush = performance.now()
           const latest = pendingMove
           pendingMove = null
           if (!latest) return
@@ -229,7 +231,10 @@ export function useGuacamole({ ticket, container, canControl, onState }: Options
             left: mouseState.left, middle: mouseState.middle, right: mouseState.right,
             up: mouseState.up, down: mouseState.down,
           }
-          if (!moveFrame) moveFrame = window.requestAnimationFrame(flushMove)
+          // Leading edge: the first move after a pause goes out immediately,
+          // subsequent moves within one frame are coalesced into one message.
+          if (performance.now() - lastFlush >= 16) flushMove()
+          else if (!moveFrame) moveFrame = window.requestAnimationFrame(flushMove)
         }
         mouseRef.current = mouse
 
